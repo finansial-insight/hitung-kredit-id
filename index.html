@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hitung biaya kredit | Finansial Insight</title>
+<style>
+:root{color-scheme:light;--bg:#fbf6ec;--card:#fff;--ink:#2b1a14;--muted:#6f5a4e;--main:#7a1620;--line:#d9c6a0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1d1210;--card:#2a1b17;--ink:#f6ecdc;--muted:#c3ad9a;--main:#e4b96a;--line:#57392d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1.5rem 1rem 3rem}
+h1,h2{font-family:Georgia,serif;color:var(--main);line-height:1.2}
+h1{font-size:1.9rem;margin:0 0 .5rem}
+h2{font-size:1.25rem;margin:0}
+p,small{color:var(--muted)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1rem;margin-top:1.5rem}
+label{display:block;margin-top:.75rem}
+input{width:100%;font:inherit;padding:.6rem;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+output{display:block;margin-top:1rem;padding-top:1rem;border-top:2px solid var(--main)}
+output b{display:block;font:bold 1.8rem Georgia,serif;color:var(--main)}
+a{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>Berapa sebenarnya biaya kreditmu?</h1>
+<p>Isi angkanya. Hasil langsung dihitung di perangkatmu.</p>
+
+<section id="flat">
+<h2>Pinjaman bunga flat</h2>
+<label>Pokok pinjaman (Rp)<input name="pokok" inputmode="numeric" value="12000000"></label>
+<label>Bunga flat per bulan (%)<input name="bunga" inputmode="decimal" value="1"></label>
+<label>Tenor (bulan)<input name="tenor" inputmode="numeric" value="12"></label>
+<label>Biaya admin dan provisi (Rp)<input name="biaya" inputmode="numeric" value="0"></label>
+<output aria-live="polite"></output>
+</section>
+
+<section id="nol">
+<h2>Cicilan 0%</h2>
+<label>Harga barang (Rp)<input name="harga" inputmode="numeric" value="12000000"></label>
+<label>Diskon jika bayar tunai (Rp)<input name="diskon" inputmode="numeric" value="600000"></label>
+<label>Tenor (bulan)<input name="tenor" inputmode="numeric" value="12"></label>
+<label>Biaya admin di awal (Rp)<input name="admin" inputmode="numeric" value="200000"></label>
+<output aria-live="polite"></output>
+</section>
+
+<p><small>Asumsi: cicilan tetap di akhir bulan, biaya dibayar di awal, belum termasuk asuransi dan denda. Edukasi, bukan nasihat keuangan pribadi.</small></p>
+<p><a href="https://github.com/finansial-insight/hitung-kredit-id">Lihat rumus dan kodenya</a></p>
+</main>
+<script>
+const rupiah = n => "Rp" + Math.round(n).toLocaleString("id-ID");
+const persen = n => (n * 100).toLocaleString("id-ID", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "%";
+
+function cariBunga(cicilan, diterima, tenor) {
+  if (cicilan * tenor <= diterima + 0.01) return 0;
+  const nilai = r => cicilan * (1 - (1 + r) ** -tenor) / r;
+  let bawah = 0, atas = 1;
+  while (nilai(atas) > diterima) atas *= 2;
+  for (let i = 0; i < 100; i++) {
+    const r = (bawah + atas) / 2;
+    if (nilai(r) > diterima) bawah = r; else atas = r;
+  }
+  return bawah;
+}
+
+// Rupiah: titik pemisah ribuan diabaikan. Persen: koma atau titik desimal.
+const angka = (el, desimal) => {
+  const t = el.value.trim();
+  const bersih = desimal ? t.replace(",", ".") : t.replace(/\./g, "");
+  return bersih === "" ? NaN : Number(bersih);
+};
+
+function pasang(id, hitung) {
+  const kotak = document.getElementById(id);
+  const jalankan = () => {
+    const v = {};
+    kotak.querySelectorAll("input").forEach(i => v[i.name] = angka(i, i.name === "bunga"));
+    const hasil = hitung(v);
+    kotak.querySelector("output").innerHTML = hasil
+      ? `Bunga efektif per bulan<b>${persen(hasil.r)}</b>Per tahun (x12): ${persen(hasil.r * 12)}<br>Cicilan per bulan: ${rupiah(hasil.cicilan)}<br>${hasil.info}`
+      : "Periksa isian: semua kotak harus angka positif, tenor bulat, dan potongan lebih kecil dari pinjaman.";
+  };
+  kotak.addEventListener("input", jalankan);
+  jalankan();
+}
+
+const sah = (v, tenor) => Object.values(v).every(n => Number.isFinite(n) && n >= 0) && Number.isInteger(tenor) && tenor > 0 && tenor <= 600;
+
+pasang("flat", v => {
+  const diterima = v.pokok - v.biaya;
+  if (!sah(v, v.tenor) || diterima <= 0) return null;
+  const cicilan = v.pokok / v.tenor + v.pokok * v.bunga / 100;
+  return {r: cariBunga(cicilan, diterima, v.tenor), cicilan, info: "Uang diterima: " + rupiah(diterima)};
+});
+
+pasang("nol", v => {
+  const pinjaman = v.harga - v.diskon - v.admin;
+  if (!sah(v, v.tenor) || pinjaman <= 0) return null;
+  const cicilan = v.harga / v.tenor;
+  return {r: cariBunga(cicilan, pinjaman, v.tenor), cicilan, info: "Tambahan biaya dibanding tunai: " + rupiah(v.diskon + v.admin)};
+});
+</script>
+</body>
+</html>
